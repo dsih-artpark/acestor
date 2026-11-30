@@ -26,6 +26,9 @@
 #   ACESTOR_ENV               (optional; prod | staging. Default prod. Propagates
 #                              to spot worker Env= tags and gates the staging
 #                              scheduler off by default.)
+#   WEB_UI_ROOT_PATH          (optional; default /acestor/web-ui. Set to
+#                              /acestor-staging/web-ui on staging so nginx can
+#                              proxy_pass without rewriting FastAPI links.)
 #
 # What runs on the caller:
 #   1. git clone (first-time) or git pull (subsequent) ~/acestor-work
@@ -163,7 +166,7 @@ Environment=PYTHONPATH=/home/ubuntu/acestor-work
 Environment=AWS_REGION=${AWS_REGION}
 Environment=WEB_UI_HOST=0.0.0.0
 Environment=WEB_UI_PORT=8000
-Environment=WEB_UI_ROOT_PATH=/acestor/web-ui
+Environment=WEB_UI_ROOT_PATH=${WEB_UI_ROOT_PATH:-/acestor/web-ui}
 ${WEB_UI_USERNAME:+Environment=WEB_UI_USERNAME=${WEB_UI_USERNAME}}
 ${WEB_UI_PASSWORD:+Environment=WEB_UI_PASSWORD=${WEB_UI_PASSWORD}}
 EnvironmentFile=-/home/ubuntu/.env
