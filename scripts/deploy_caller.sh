@@ -201,7 +201,14 @@ sudo systemctl enable acestor-scheduler acestor-webui >/dev/null
 sudo systemctl restart acestor-scheduler
 sudo systemctl restart acestor-webui
 sleep 2
-sudo systemctl is-active acestor-scheduler
+# \`is-active\` returns 'inactive' for a service that exited cleanly — which
+# the staging scheduler does on purpose via the ACESTOR_ENV=staging gate.
+# Check Result=success instead so a clean exit doesn't fail the deploy.
+sched_result=\$(sudo systemctl show acestor-scheduler -p Result --value)
+if [[ "\$sched_result" != "success" ]]; then
+  echo "acestor-scheduler Result=\$sched_result (expected 'success')"
+  exit 1
+fi
 sudo systemctl is-active acestor-webui
 echo "== DONE"
 REMOTE_SCRIPT
