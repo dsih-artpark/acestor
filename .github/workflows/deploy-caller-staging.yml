@@ -90,4 +90,5 @@ jobs:
           WEB_UI_USERNAME: ${{ secrets.WEB_UI_USERNAME }}
           WEB_UI_PASSWORD: ${{ secrets.WEB_UI_PASSWORD }}
           ACESTOR_ENV: ${{ vars.ACESTOR_ENV || 'staging' }}
+          WEB_UI_ROOT_PATH: /acestor-staging/web-ui
         run: bash scripts/deploy_caller.sh
