@@ -1,4 +1,13 @@
-# acestor
+<h1 align="center"><img src="docs/assets/banner.jpg" alt="acestor" width="100%" /></h1>
+
+<p align="center">
+  <a href="https://www.artpark.in/about/programs/social-impact#health"><img alt="ARTPARK: Health Data &amp; AI" src="https://img.shields.io/badge/ARTPARK-Health%20Data%20%26%20AI-1f4e8c" /></a>
+  <a href="LICENSE"><img alt="Licence: GPL-3.0" src="https://img.shields.io/badge/licence-GPL--3.0-blue" /></a>
+  <a href="https://www.python.org/downloads/"><img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" /></a>
+  <a href="https://acestor.artpark.ai/"><img alt="Documentation" src="https://img.shields.io/badge/docs-acestor.artpark.ai-1f4e8c" /></a>
+  <a href="https://vbdmodelbench.artpark.ai/"><img alt="Evaluation: VBD-ModelBench" src="https://img.shields.io/badge/evaluation-VBD--ModelBench-0e8a7d" /></a>
+  <a href="https://sdgs.un.org/goals/goal3"><img alt="SDG 3: Good Health and Well-being" src="https://img.shields.io/badge/SDG-3%20Good%20Health-4C9F38" /></a>
+</p>
 
 ## Overview
 
