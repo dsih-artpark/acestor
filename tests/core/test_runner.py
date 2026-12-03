@@ -203,6 +203,25 @@ def test_partial_failure_retains_successful_step_result():
     assert result.steps["step_a"].value == 1
 
 
+def test_runner_handles_dag_whose_edges_dict_omits_some_steps():
+    # Regression for #3: the runner used to build in_degree only from
+    # self.dag.edges keys. If a DAG is constructed with an edges dict that
+    # does not list every step as a key (any construction path other than
+    # PipelineDAG.from_steps), root steps missing from `edges` were silently
+    # skipped. The runner now seeds in_degree from self.dag.steps directly.
+    sa = _make_step("step_a", _StepA())
+    sc = _make_step("step_c", _StepA())
+    # Bypass from_steps() to simulate the pathological case: edges dict only
+    # mentions step_a, step_c is an orphan root that would have been dropped.
+    dag = PipelineDAG(steps=[sa, sc], edges={"step_a": set()})
+    runner = PipelineRunner(dag=dag, context=_FakeContext())
+    result = runner.run()
+
+    assert result.status == "success"
+    assert "step_a" in result.steps
+    assert "step_c" in result.steps  # would be missing under the pre-fix code
+
+
 def test_missing_runs_storage_does_not_raise():
     # ctx.storages has no "runs" key — runner should complete without raising.
     ctx = _FakeContext()

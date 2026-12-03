@@ -85,10 +85,10 @@ class PipelineRunner:
         try:
             name_to_step = {s.name: s for s in self.dag.steps}
 
-            in_degree: Dict[str, int] = {name: 0 for name in self.dag.edges}
-            for parent, children in self.dag.edges.items():
+            in_degree: Dict[str, int] = {s.name: 0 for s in self.dag.steps}
+            for _parent, children in self.dag.edges.items():
                 for child in children:
-                    in_degree[child] = in_degree.get(child, 0) + 1
+                    in_degree[child] += 1
 
             ready = [name for name, deg in in_degree.items() if deg == 0]
             futures: Dict[Future, str] = {}
