@@ -33,4 +33,11 @@ RUN uv sync --frozen --no-install-project --extra dengue --extra cds --extra s3
 COPY . .
 RUN uv sync --frozen --extra dengue --extra cds --extra s3
 
+# Create non-root user and give it ownership of /app (including the .venv
+# built above). Mounted volumes (configs, artifacts, logs) need to be
+# readable/writable by UID 1000 on the host — see docs/DEPLOYMENT.md.
+RUN useradd --create-home --uid 1000 --shell /bin/bash acestor \
+    && chown -R acestor:acestor /app
+USER acestor
+
 CMD ["uv", "run", "python", "scripts/run_schedules.py"]
