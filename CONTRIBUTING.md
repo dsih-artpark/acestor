@@ -30,7 +30,10 @@ pre-commit install
 ## Branching
 
 - `production` — stable, deployed branch. Do not push directly.
+- `staging` — test environment and the default branch. Do not push directly.
 - Feature branches should be cut from `production` and named descriptively, e.g. `fix/weather-cache` or `feat/new-region-type`.
+- Open the pull request against `staging` first. Once the change is confirmed there, open a second pull request from the same branch against `production`.
+- Do not merge `staging` and `production` into each other.
 
 ---
 

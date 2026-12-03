@@ -404,8 +404,14 @@ Pre-commit hooks: `pre-commit install`
 
 ---
 
+## License
+
+Copyright © 2025–2026 I-Hub for Robotics and Autonomous Systems Innovation Foundation (ARTPARK). Licensed under the GNU General Public License v3.0; see [LICENSE](LICENSE).
+
 ## Contact
 
 For ARTPARK deployments and collaboration: [artpark.in](https://www.artpark.in/)
 GitHub: [dsih-artpark/acestor](https://github.com/dsih-artpark/acestor)
 Issues: [github.com/dsih-artpark/acestor/issues](https://github.com/dsih-artpark/acestor/issues)
+Email: [onehealth@artpark.in](mailto:onehealth@artpark.in)
+Security reports: see [SECURITY.md](SECURITY.md)
