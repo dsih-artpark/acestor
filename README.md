@@ -1,5 +1,32 @@
 # acestor
 
+## Overview
+
+### Purpose
+
+acestor is the model pipeline within an early warning system for dengue. It produces a weekly risk forecast for each administrative unit.
+
+Field staff use the forecast to plan action before cases rise, such as fever and larval surveys, removal of mosquito breeding sites, fogging and community awareness.
+
+### Outputs
+
+- Forecast of weekly dengue cases for the coming weeks
+- Risk level for each unit, judged against its own history
+- Maps and a report for each run
+
+Model performance is compared on [VBD-ModelBench](https://vbdmodelbench.artpark.ai/).
+
+### Sustainable Development Goals
+
+<a href="https://sdgs.un.org/goals/goal3"><img src="docs/assets/sdg-03.jpg" width="110" align="right" alt="SDG 3: Good Health and Well-being" /></a>
+
+acestor supports SDG 3, Good Health and Well-being.
+
+- **Target 3.3:** end epidemics of communicable diseases
+- **Target 3.d:** strengthen early warning and management of health risks
+
+## Pipelines
+
 **acestor** is a production dengue intelligence system built around three pipelines:
 
 | Pipeline | Purpose |
