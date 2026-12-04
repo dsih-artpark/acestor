@@ -147,6 +147,16 @@ class PipelineRunner:
         finally:
             if metrics is not None:
                 metrics.stop()
+            # Flush any artifacts staged in the tmpdir backing
+            # artifact_fs_path on non-filesystem storage. Runs on both
+            # success and failure so partial outputs are recoverable.
+            try:
+                self.context.finalize_artifacts()
+            except Exception:
+                if logger is not None:
+                    logger.exception(
+                        "finalize_artifacts failed; partial uploads may be lost"
+                    )
 
         end_ts = datetime.now(timezone.utc).isoformat()
         if logger is not None:
