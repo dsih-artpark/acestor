@@ -2,7 +2,7 @@
 
 # -- Project information -----------------------------------------------------
 project = "Acestor"
-copyright = "2025, ARTPARK"
+copyright = "2025–2026, I-Hub for Robotics and Autonomous Systems Innovation Foundation (ARTPARK)"
 author = "Ashutosh Singhai"
 release = "0.1.0"
 
