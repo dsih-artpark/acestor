@@ -144,7 +144,10 @@ class S3Storage(Storage):
 
     def read(self, path: str) -> bytes:
         key = self._full_key(path)
-        resp = self._client.get_object(Bucket=self.bucket, Key=key)
+        try:
+            resp = self._client.get_object(Bucket=self.bucket, Key=key)
+        except self._client.exceptions.NoSuchKey as e:
+            raise FileNotFoundError(f"s3://{self.bucket}/{key}") from e
         return resp["Body"].read()
 
     def write(self, data: bytes | str, path: str) -> str:
