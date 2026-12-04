@@ -66,3 +66,7 @@ logs/
 
 # TimesFM (and other model) checkpoint cache — project-local, ~800 MB
 .cache/
+
+# Personal S3 smoke-test configs (reference user-prefixed S3 paths, don't commit)
+configs/smoke_s3_*
+

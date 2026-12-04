@@ -23,6 +23,12 @@
 #   DASHBOARD_CLIENT_SECRET   (required)
 #   WEB_UI_USERNAME           (optional; if both set, webui requires HTTP Basic auth)
 #   WEB_UI_PASSWORD           (optional; if unset, webui is unauthenticated)
+#   ACESTOR_ENV               (optional; prod | staging. Default prod. Propagates
+#                              to spot worker Env= tags and gates the staging
+#                              scheduler off by default.)
+#   WEB_UI_ROOT_PATH          (optional; default /acestor/web-ui. Set to
+#                              /acestor-staging/web-ui on staging so nginx can
+#                              proxy_pass without rewriting FastAPI links.)
 #
 # What runs on the caller:
 #   1. git clone (first-time) or git pull (subsequent) ~/acestor-work
@@ -105,6 +111,7 @@ cat > "\$HOME/.env" <<ENV
 DASHBOARD_URL=${DASHBOARD_URL}
 DASHBOARD_CLIENT_ID=${DASHBOARD_CLIENT_ID}
 DASHBOARD_CLIENT_SECRET=${DASHBOARD_CLIENT_SECRET}
+ACESTOR_ENV=${ACESTOR_ENV:-prod}
 ENV
 
 echo "== Install systemd unit"
@@ -159,7 +166,7 @@ Environment=PYTHONPATH=/home/ubuntu/acestor-work
 Environment=AWS_REGION=${AWS_REGION}
 Environment=WEB_UI_HOST=0.0.0.0
 Environment=WEB_UI_PORT=8000
-Environment=WEB_UI_ROOT_PATH=/acestor/web-ui
+Environment=WEB_UI_ROOT_PATH=${WEB_UI_ROOT_PATH:-/acestor/web-ui}
 ${WEB_UI_USERNAME:+Environment=WEB_UI_USERNAME=${WEB_UI_USERNAME}}
 ${WEB_UI_PASSWORD:+Environment=WEB_UI_PASSWORD=${WEB_UI_PASSWORD}}
 EnvironmentFile=-/home/ubuntu/.env
@@ -194,7 +201,14 @@ sudo systemctl enable acestor-scheduler acestor-webui >/dev/null
 sudo systemctl restart acestor-scheduler
 sudo systemctl restart acestor-webui
 sleep 2
-sudo systemctl is-active acestor-scheduler
+# \`is-active\` returns 'inactive' for a service that exited cleanly — which
+# the staging scheduler does on purpose via the ACESTOR_ENV=staging gate.
+# Check Result=success instead so a clean exit doesn't fail the deploy.
+sched_result=\$(sudo systemctl show acestor-scheduler -p Result --value)
+if [[ "\$sched_result" != "success" ]]; then
+  echo "acestor-scheduler Result=\$sched_result (expected 'success')"
+  exit 1
+fi
 sudo systemctl is-active acestor-webui
 echo "== DONE"
 REMOTE_SCRIPT
