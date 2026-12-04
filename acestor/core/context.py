@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Mapping
@@ -24,6 +26,9 @@ class PipelineContext:
     run_started_at: str | None = None
     #: Step names finished so far in the current run (append order ≈ completion order).
     completed_steps: list[str] = field(default_factory=list)
+    #: Lazy tmpdir backing :meth:`artifact_fs_path` on non-filesystem storage.
+    #: Flushed to the artifact storage by :meth:`finalize_artifacts`.
+    _artifact_tmp_root: Path | None = field(default=None, init=False, repr=False)
 
     def require_storage(self, name: str) -> Storage:
         """Return a configured storage or raise a clear error."""
@@ -55,14 +60,51 @@ class PipelineContext:
         return f"{self.run_id}/{relpath}"
 
     def artifact_fs_path(self, relpath: str) -> Path:
-        """Absolute path under the artifacts filesystem storage (local runs only)."""
+        """Absolute local path for a run artifact.
+
+        For ``FileStorage``, returns the real path under the configured
+        base directory (unchanged behaviour).
+
+        For non-filesystem storage (e.g. S3), returns a path inside a
+        run-scoped tmpdir. Steps that use libraries expecting real disk
+        paths (matplotlib, markdown writers) can keep using this helper
+        unchanged; :meth:`finalize_artifacts` uploads every file written
+        under the tmpdir to the storage when the run ends, success or
+        failure.
+        """
         storage = self.artifacts
-        if not isinstance(storage, FileStorage):
-            raise TypeError(
-                "artifact_fs_path() requires storages['artifacts'] with kind 'filesystem'; "
-                f"got {type(storage).__name__}."
+        if isinstance(storage, FileStorage):
+            return storage.base_path / self.artifact_path(relpath)
+        if self._artifact_tmp_root is None:
+            self._artifact_tmp_root = Path(
+                tempfile.mkdtemp(prefix=f"acestor-{self.run_id}-")
             )
-        return storage.base_path / self.artifact_path(relpath)
+        p = self._artifact_tmp_root / relpath
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def finalize_artifacts(self) -> None:
+        """Flush the tmpdir backing :meth:`artifact_fs_path` to storage.
+
+        No-op when :meth:`artifact_fs_path` was never called on a
+        non-filesystem storage (the tmpdir is lazy). Uploads every file
+        under the tmpdir to ``{run_id}/{rel}`` on the artifact storage,
+        then removes the tmpdir. Called by ``PipelineRunner`` in a
+        ``finally`` block so partial outputs survive step failures.
+        """
+        root = self._artifact_tmp_root
+        if root is None or not root.exists():
+            return
+        storage = self.artifacts
+        try:
+            for file in root.rglob("*"):
+                if not file.is_file():
+                    continue
+                rel = file.relative_to(root).as_posix()
+                storage.write(file.read_bytes(), self.artifact_path(rel))
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+            self._artifact_tmp_root = None
 
     def write_artifact_json(self, relpath: str, payload: Mapping[str, Any]) -> str:
         """Write a JSON payload under the current run in the artifacts storage."""
