@@ -17,6 +17,10 @@
 #   ACESTOR_REPO_URL          (optional, default: https://github.com/dsih-artpark/acestor.git)
 #   ACESTOR_REPO_REF          (optional, default: production)
 #   ACESTOR_AWS_KEY_NAME      (optional, only if scheduler needs it)
+#   ACESTOR_AWS_KEY_MATERIAL  (optional PEM private key; when set, written to
+#                              ~/.ssh/${ACESTOR_AWS_KEY_NAME}.pem on the caller
+#                              so the scheduler can SSH to freshly-launched
+#                              spot workers without a pre-placed key file.)
 #   ACESTOR_AWS_AMI           (optional, only if using a custom AMI)
 #   DASHBOARD_URL             (required)
 #   DASHBOARD_CLIENT_ID       (required)
@@ -67,6 +71,39 @@ if [[ "$INSTANCE_ID" == "None" || -z "$INSTANCE_ID" ]]; then
   exit 3
 fi
 echo "  found: ${INSTANCE_ID}"
+
+# If an SSH keypair PEM was piped in via the workflow secret, install it on
+# the caller so the scheduler can authenticate to freshly-launched spot
+# workers. No-op when unset so prod deploys (where the key is placed by the
+# admin out-of-band) keep working unchanged.
+if [[ -n "${ACESTOR_AWS_KEY_MATERIAL:-}" && -n "${ACESTOR_AWS_KEY_NAME:-}" ]]; then
+  echo "==> Installing SSH key ${ACESTOR_AWS_KEY_NAME}.pem on caller"
+  if base64 --version 2>/dev/null | grep -q GNU; then
+    KEY_B64=$(printf '%s' "$ACESTOR_AWS_KEY_MATERIAL" | base64 -w0)
+  else
+    KEY_B64=$(printf '%s' "$ACESTOR_AWS_KEY_MATERIAL" | base64 | tr -d '\n')
+  fi
+  KEY_CMD_ID=$(aws ssm send-command --region "$AWS_REGION" \
+    --instance-ids "$INSTANCE_ID" \
+    --document-name "AWS-RunShellScript" \
+    --comment "acestor install SSH key $(date -u +%FT%TZ)" \
+    --timeout-seconds 120 \
+    --parameters "commands=[\"sudo -u ubuntu bash -c 'mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo ${KEY_B64} | base64 -d > ~/.ssh/${ACESTOR_AWS_KEY_NAME}.pem && chmod 600 ~/.ssh/${ACESTOR_AWS_KEY_NAME}.pem'\"]" \
+    --query 'Command.CommandId' --output text)
+  KEY_DEADLINE=$(( $(date +%s) + 120 ))
+  while (( $(date +%s) < KEY_DEADLINE )); do
+    KEY_STATUS=$(aws ssm get-command-invocation --region "$AWS_REGION" \
+      --command-id "$KEY_CMD_ID" --instance-id "$INSTANCE_ID" \
+      --query 'Status' --output text 2>/dev/null || echo "Pending")
+    case "$KEY_STATUS" in
+      Success) echo "  key installed"; break ;;
+      Failed|Cancelled|TimedOut)
+        echo "  ERROR: ssh key install status=$KEY_STATUS" >&2
+        exit 4 ;;
+      *) sleep 3 ;;
+    esac
+  done
+fi
 
 # Build the deploy script that will run on the caller as user 'ubuntu'.
 # Kept as a heredoc so it survives one round-trip through SendCommand's
