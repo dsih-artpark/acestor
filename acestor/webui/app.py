@@ -1227,7 +1227,12 @@ def trigger_run(
             os.environ.get("ACESTOR_AWS_KEY_NAME", "acestor-caller"),
             "--aws-key-path",
             os.environ.get(
-                "ACESTOR_AWS_KEY_PATH", str(Path.home() / ".ssh" / "acestor-caller.pem")
+                "ACESTOR_AWS_KEY_PATH",
+                str(
+                    Path.home()
+                    / ".ssh"
+                    / f"{os.environ.get('ACESTOR_AWS_KEY_NAME', 'acestor-caller')}.pem"
+                ),
             ),
         ]
         for env_name in (
