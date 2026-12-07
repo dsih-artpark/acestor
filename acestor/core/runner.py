@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -18,21 +19,27 @@ from acestor.infra.metrics import MetricsWriter
 def _resolve_run_dir(context: PipelineContext) -> Any:
     """Best-effort resolve the on-disk run directory alongside run.log.
 
-    Mirrors the logic in ``PipelineContext.from_config`` for the artifacts
-    filesystem storage. Returns None if artifacts isn't a local filesystem
-    storage (e.g. S3) — the metrics writer then no-ops rather than trying
-    to write to a bucket path.
+    Mirrors the logic in ``PipelineContext.from_config``:
+      - Filesystem artifacts: real path under base_path.
+      - Non-filesystem (e.g. S3): the same run-scoped tmpdir the logger
+        is already writing to. MetricsWriter writes metrics.jsonl there;
+        finalize_artifacts uploads both run.log and metrics.jsonl to the
+        storage at run end.
+    Returns None only when artifacts isn't configured at all.
     """
     from pathlib import Path
 
     storages_cfg = (context.config or {}).get("storages", {}) or {}
     artifacts_scfg = storages_cfg.get("artifacts") or {}
-    if (artifacts_scfg.get("kind") or "filesystem").lower() != "filesystem":
-        return None
-    fs_base = (artifacts_scfg.get("filesystem") or {}).get("base_path")
-    if not fs_base:
-        return None
-    return Path(fs_base) / context.run_id
+    kind = (artifacts_scfg.get("kind") or "filesystem").lower()
+    if kind == "filesystem":
+        fs_base = (artifacts_scfg.get("filesystem") or {}).get("base_path")
+        if not fs_base:
+            return None
+        return Path(fs_base) / context.run_id
+    # Non-filesystem: reuse the context's tmpdir (populated by from_config
+    # when logging is configured; lazily created by artifact_fs_path otherwise).
+    return context._artifact_tmp_root
 
 
 @dataclass
@@ -147,6 +154,36 @@ class PipelineRunner:
         finally:
             if metrics is not None:
                 metrics.stop()
+            # Emit the final log line BEFORE finalizing so run.log carries
+            # the full story through its last byte (on non-filesystem storage
+            # the file gets uploaded by finalize_artifacts right after).
+            if logger is not None:
+                if status == "failed":
+                    logger.info(
+                        "Finished run %s with status=failed at step=%s detail=%s",
+                        self.context.run_id,
+                        failed_step or "<unknown>",
+                        failure_detail,
+                    )
+                else:
+                    logger.info(
+                        "Finished run %s with status=%s",
+                        self.context.run_id,
+                        status,
+                    )
+                # Flush and close any FileHandler so the on-disk run.log is
+                # complete before finalize_artifacts copies it to S3.
+                for h in list(logger.handlers):
+                    try:
+                        h.flush()
+                    except Exception:
+                        pass
+                    if isinstance(h, logging.FileHandler):
+                        try:
+                            h.close()
+                        except Exception:
+                            pass
+                        logger.removeHandler(h)
             # Flush any artifacts staged in the tmpdir backing
             # artifact_fs_path on non-filesystem storage. Runs on both
             # success and failure so partial outputs are recoverable.
@@ -159,20 +196,6 @@ class PipelineRunner:
                     )
 
         end_ts = datetime.now(timezone.utc).isoformat()
-        if logger is not None:
-            if status == "failed":
-                logger.info(
-                    "Finished run %s with status=failed at step=%s detail=%s",
-                    self.context.run_id,
-                    failed_step or "<unknown>",
-                    failure_detail,
-                )
-            else:
-                logger.info(
-                    "Finished run %s with status=%s",
-                    self.context.run_id,
-                    status,
-                )
 
         runs_storage = self.context.storages.get("runs")
         if runs_storage is not None:

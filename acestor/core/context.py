@@ -176,18 +176,28 @@ class PipelineContext:
 
         logging_cfg = raw.get("logging") or {}
         logger: Any | None = None
+        artifacts_kind = (
+            (storages_cfg.get("artifacts") or {}).get("kind") or "filesystem"
+        ).lower()
+        artifact_tmp_root: Path | None = None
         if logging_cfg:
             pipeline_name = (raw.get("pipeline") or {}).get("name") or "pipeline"
             logger_name = f"acestor.{pipeline_name}"
 
-            # Write log into the run's artifact directory when artifacts is a
-            # filesystem storage — keeps each run's log alongside its outputs.
+            # Write log into the run's artifact directory. For filesystem
+            # storage, that's the real path under base_path. For S3 (or any
+            # non-filesystem), use a run-scoped tmpdir — finalize_artifacts
+            # uploads everything under it (including run.log and
+            # metrics.jsonl) to the storage at run end.
             run_dir: Path | None = None
             artifacts_scfg = storages_cfg.get("artifacts") or {}
-            if (artifacts_scfg.get("kind") or "filesystem").lower() == "filesystem":
+            if artifacts_kind == "filesystem":
                 fs_base = (artifacts_scfg.get("filesystem") or {}).get("base_path")
                 if fs_base:
                     run_dir = Path(fs_base) / run_id
+            else:
+                artifact_tmp_root = Path(tempfile.mkdtemp(prefix=f"acestor-{run_id}-"))
+                run_dir = artifact_tmp_root
 
             logger = create_logger(logger_name, run_dir=run_dir)
             level_str = (logging_cfg.get("level") or "INFO").upper()
@@ -200,4 +210,11 @@ class PipelineContext:
                     "--clean: removed %d file(s) under run-id %r", n_cleaned, run_id
                 )
 
-        return cls(config=config.raw, run_id=run_id, storages=storages, logger=logger)
+        ctx = cls(config=config.raw, run_id=run_id, storages=storages, logger=logger)
+        # When logger/metrics wrote into a tmpdir (non-filesystem artifacts),
+        # keep the same tmpdir on the context so artifact_fs_path reuses it
+        # and finalize_artifacts uploads run.log + metrics.jsonl along with
+        # everything else.
+        if artifacts_kind != "filesystem" and artifact_tmp_root is not None:
+            ctx._artifact_tmp_root = artifact_tmp_root
+        return ctx
