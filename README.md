@@ -69,6 +69,7 @@ The pipelines use the following data:
 12. [Downscale pipeline & visualization](docs/downscale.md)
 13. [Config reference](docs/CONFIG_REFERENCE.md)
 14. [Troubleshooting](docs/TROUBLESHOOTING.md)
+15. [Privacy and data handling](docs/PRIVACY.md)
 
 ---
 
