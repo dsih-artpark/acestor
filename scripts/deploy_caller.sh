@@ -22,6 +22,10 @@
 #                              so the scheduler can SSH to freshly-launched
 #                              spot workers without a pre-placed key file.)
 #   ACESTOR_AWS_AMI           (optional, only if using a custom AMI)
+#   ACESTOR_AWS_INSTANCE_PROFILE
+#                             (optional; IAM instance profile name attached to
+#                              spot workers. Needed when the pipeline writes
+#                              to S3 or any other AWS service from the spot.)
 #   DASHBOARD_URL             (required)
 #   DASHBOARD_CLIENT_ID       (required)
 #   DASHBOARD_CLIENT_SECRET   (required)
@@ -167,6 +171,7 @@ Environment=PYTHONPATH=/home/ubuntu/acestor-work
 ${ACESTOR_AWS_KEY_NAME:+Environment=ACESTOR_AWS_KEY_NAME=${ACESTOR_AWS_KEY_NAME}}
 ${ACESTOR_AWS_KEY_NAME:+Environment=ACESTOR_AWS_KEY_PATH=/home/ubuntu/.ssh/${ACESTOR_AWS_KEY_NAME}.pem}
 ${ACESTOR_AWS_AMI:+Environment=ACESTOR_AWS_AMI=${ACESTOR_AWS_AMI}}
+${ACESTOR_AWS_INSTANCE_PROFILE:+Environment=ACESTOR_AWS_INSTANCE_PROFILE=${ACESTOR_AWS_INSTANCE_PROFILE}}
 ExecStart=/home/ubuntu/acestor-work/.venv-remote/bin/python /home/ubuntu/acestor-work/scripts/run_schedules_remote.py
 Restart=on-failure
 RestartSec=30s
@@ -209,6 +214,7 @@ ${WEB_UI_PASSWORD:+Environment=WEB_UI_PASSWORD=${WEB_UI_PASSWORD}}
 EnvironmentFile=-/home/ubuntu/.env
 ${ACESTOR_AWS_KEY_NAME:+Environment=ACESTOR_AWS_KEY_NAME=${ACESTOR_AWS_KEY_NAME}}
 ${ACESTOR_AWS_AMI:+Environment=ACESTOR_AWS_AMI=${ACESTOR_AWS_AMI}}
+${ACESTOR_AWS_INSTANCE_PROFILE:+Environment=ACESTOR_AWS_INSTANCE_PROFILE=${ACESTOR_AWS_INSTANCE_PROFILE}}
 ExecStart=/home/ubuntu/acestor-work/.venv-remote/bin/python -m acestor.webui
 Restart=on-failure
 RestartSec=30s

@@ -69,6 +69,10 @@ AWS_KEY_PATH = os.path.expanduser(
 # back to the latest Ubuntu 24.04 AMI via SSM — works on any AWS account with
 # no prior bake step, just slower per run.
 AWS_AMI = os.environ.get("ACESTOR_AWS_AMI") or None
+# Optional IAM instance profile attached to spot workers. Needed when the
+# pipeline writes to S3 (or any AWS service) from the spot — otherwise the
+# worker has no credentials. Left unset → spot launches without a profile.
+AWS_INSTANCE_PROFILE = os.environ.get("ACESTOR_AWS_INSTANCE_PROFILE") or None
 FORWARD_ENV = (
     "DASHBOARD_URL",
     "DASHBOARD_CLIENT_ID",
@@ -316,6 +320,8 @@ def _build_remote_cmd(state: str, task: Task, run_id: str, run_stamp: str) -> li
     ]
     if AWS_AMI:
         cmd.extend(["--aws-ami", AWS_AMI])
+    if AWS_INSTANCE_PROFILE:
+        cmd.extend(["--aws-instance-profile", AWS_INSTANCE_PROFILE])
     for env_name in FORWARD_ENV:
         cmd.extend(["--forward-env", env_name])
 
