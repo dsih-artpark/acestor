@@ -1244,6 +1244,9 @@ def trigger_run(
         ami = os.environ.get("ACESTOR_AWS_AMI")
         if ami:
             cmd.extend(["--aws-ami", ami])
+        instance_profile = os.environ.get("ACESTOR_AWS_INSTANCE_PROFILE")
+        if instance_profile:
+            cmd.extend(["--aws-instance-profile", instance_profile])
 
     logf = open(log_path, "w")
     proc = subprocess.Popen(
