@@ -837,6 +837,31 @@ def artifact_s3(uri: str, download: int = 0):
 
         client = boto3.client("s3", region_name=os.environ.get("AWS_REGION") or None)
         params = {"Bucket": bucket, "Key": key}
+        # The spot uploads artifacts without setting Content-Type, so S3
+        # serves them as binary/octet-stream and browsers download instead
+        # of rendering. Override via the presigned URL so report.html loads
+        # in the iframe, CSVs preview, etc. For explicit downloads, force
+        # attachment disposition regardless of type.
+        suffix = key.rsplit(".", 1)[-1].lower() if "." in key else ""
+        content_type_by_suffix = {
+            "html": "text/html; charset=utf-8",
+            "htm": "text/html; charset=utf-8",
+            "csv": "text/csv; charset=utf-8",
+            "json": "application/json",
+            "md": "text/markdown; charset=utf-8",
+            "log": "text/plain; charset=utf-8",
+            "txt": "text/plain; charset=utf-8",
+            "yaml": "text/plain; charset=utf-8",
+            "yml": "text/plain; charset=utf-8",
+            "png": "image/png",
+            "jpg": "image/jpeg",
+            "jpeg": "image/jpeg",
+            "svg": "image/svg+xml",
+            "pdf": "application/pdf",
+        }
+        content_type = content_type_by_suffix.get(suffix)
+        if content_type and not download:
+            params["ResponseContentType"] = content_type
         if download:
             params["ResponseContentDisposition"] = (
                 f'attachment; filename="{key.rsplit("/", 1)[-1]}"'
