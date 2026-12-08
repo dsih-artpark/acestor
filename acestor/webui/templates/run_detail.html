@@ -49,7 +49,7 @@
 {% endif %}
 {% for f in artifact_files %}
   {% if f.path.endswith('/run.log') or f.path.endswith('.log') %}
-  · <a href="{{ root }}/artifacts/{{ f.path }}" style="font-size:0.7em" target="_blank">📜 {{ f.path.split('/')[-1] }} ({{ f.size_pretty }})</a>
+  · <a href="{% if f.s3_uri %}{{ root }}/artifact-s3?uri={{ f.s3_uri | urlencode }}{% else %}{{ root }}/artifacts/{{ f.path }}{% endif %}" style="font-size:0.7em" target="_blank">📜 {{ f.path.split('/')[-1] }} ({{ f.size_pretty }})</a>
   {% endif %}
 {% endfor %}
 </h1>
@@ -83,8 +83,9 @@ function confirmPush(form) {
   {% endif %}
 {% endfor %}
 {% if report_file.f %}
-<h2>Report <span class="dim">— {{ report_file.f.path }} ({{ report_file.f.size_pretty }}) · <a href="{{ root }}/artifacts/{{ report_file.f.path }}" target="_blank">open in new tab</a></span></h2>
-<iframe src="{{ root }}/artifacts/{{ report_file.f.path }}" style="width:100%;height:80vh;border:1px solid #ddd;border-radius:4px;background:white" loading="lazy"></iframe>
+{% set report_href = (root ~ "/artifact-s3?uri=" ~ (report_file.f.s3_uri | urlencode)) if report_file.f.s3_uri else (root ~ "/artifacts/" ~ report_file.f.path) %}
+<h2>Report <span class="dim">— {{ report_file.f.path }} ({{ report_file.f.size_pretty }}) · <a href="{{ report_href }}" target="_blank">open in new tab</a></span></h2>
+<iframe src="{{ report_href }}" style="width:100%;height:80vh;border:1px solid #ddd;border-radius:4px;background:white" loading="lazy"></iframe>
 {% endif %}
 
 {# ── Per-week aggregate cards (like the dashboard's hero) ─────────────── #}
@@ -197,9 +198,15 @@ function confirmPush(form) {
         {% endfor %}
         {% for f in node.files %}
           <div class="file-row">
-            · <a href="{{ root }}/artifacts/{{ f.path }}" target="_blank">{{ f.name }}</a>
-            <span class="size">— {{ f.size_pretty }}</span>
-            <a href="{{ root }}/artifacts/{{ f.path }}?download=1" class="dl">[download]</a>
+            · {% if f.s3_uri %}
+              <a href="{{ root }}/artifact-s3?uri={{ f.s3_uri | urlencode }}" target="_blank">{{ f.name }}</a>
+              <span class="size">— {{ f.size_pretty }}</span>
+              <a href="{{ root }}/artifact-s3?uri={{ f.s3_uri | urlencode }}&download=1" class="dl">[download]</a>
+            {% else %}
+              <a href="{{ root }}/artifacts/{{ f.path }}" target="_blank">{{ f.name }}</a>
+              <span class="size">— {{ f.size_pretty }}</span>
+              <a href="{{ root }}/artifacts/{{ f.path }}?download=1" class="dl">[download]</a>
+            {% endif %}
           </div>
         {% endfor %}
       </div>
