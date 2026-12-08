@@ -108,6 +108,30 @@ def run_remote(opts: RemoteRunOptions) -> RemoteRunOutcome:
         else repo_root / "artifacts"
     )
 
+    # Mark the run as in-flight so the webui can surface it immediately
+    # rather than waiting for the terminal ledger row at run end. Readers
+    # must dedupe by run_id and keep the latest row.
+    try:
+        append_run_record(
+            RemoteRunRecord(
+                run_id=opts.run_id,
+                pipeline=opts.pipeline,
+                config=opts.config,
+                provider=opts.provider.name,
+                instance_type=opts.instance_type,
+                lifecycle=opts.lifecycle,
+                region=opts.region,
+                started_at=started_iso,
+                exit_status="running",
+            ),
+            path=opts.ledger_path,
+        )
+    except Exception:
+        log.exception(
+            "remote runner: failed to append 'running' ledger row for run_id=%s",
+            opts.run_id,
+        )
+
     try:
         # ── 1. Provision ────────────────────────────────────────────────
         log.info(

@@ -28,7 +28,7 @@ def test_runner_provisions_terminates_and_writes_ledger(tmp_path: Path) -> None:
     assert outcome.host is not None
     assert outcome.host.id == "i-mock000000"
 
-    row = json.loads(ledger.read_text().splitlines()[0])
+    row = json.loads(ledger.read_text().splitlines()[-1])
     assert row["run_id"] == "smoke-1"
     assert row["provider"] == "mock"
     assert row["exit_status"] == "ok"
@@ -77,7 +77,7 @@ def test_runner_records_provision_failure(tmp_path: Path) -> None:
     assert outcome.exit_status == "provision_failed"
     assert "quota exceeded" in outcome.error
 
-    row = json.loads(ledger.read_text().splitlines()[0])
+    row = json.loads(ledger.read_text().splitlines()[-1])
     assert row["exit_status"] == "provision_failed"
     assert row["instance_id"] == ""
     assert "quota exceeded" in row["error"]

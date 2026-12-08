@@ -111,7 +111,7 @@ def test_happy_path_runs_all_6_steps_in_order(tmp_path, host):
     assert provider.provisioned == 1
     assert provider.terminated == 1
 
-    row = json.loads((tmp_path / "runs.jsonl").read_text().strip())
+    row = json.loads((tmp_path / "runs.jsonl").read_text().splitlines()[-1])
     assert row["exit_status"] == "ok"
     assert row["artifact_bytes"] == 4242
 

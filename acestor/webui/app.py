@@ -148,6 +148,24 @@ def _read_jsonl(path: Path, limit: int | None = None) -> list[dict]:
     return rows
 
 
+def _dedupe_ledger_by_run_id(rows: list[dict]) -> list[dict]:
+    """Collapse multiple ledger rows per run_id to the latest.
+
+    The remote runner writes a row at run start (``exit_status=running``)
+    and a terminal row at run end. The terminal row supersedes the running
+    row; rows without a ``run_id`` pass through untouched.
+    """
+    latest: dict[str, dict] = {}
+    passthrough: list[dict] = []
+    for r in rows:
+        rid = r.get("run_id")
+        if not rid:
+            passthrough.append(r)
+            continue
+        latest[rid] = r  # later rows win (ledger is append-order chronological)
+    return passthrough + list(latest.values())
+
+
 def _next_fire_time(cron: str) -> str:
     try:
         from apscheduler.triggers.cron import CronTrigger
@@ -304,7 +322,7 @@ def dashboard(
     # Read WITHOUT the limit — we paginate in memory below so the user can
     # navigate to older runs. The ledger is a few thousand rows max in
     # practice, so full-read per page-render is fine.
-    ledger = _read_jsonl(ledger_path)
+    ledger = _dedupe_ledger_by_run_id(_read_jsonl(ledger_path))
     ledger_run_ids = {r.get("run_id") for r in ledger}
     for row in ledger:
         row["wall_pretty"] = _humanise_seconds(row.get("wall_seconds", 0))

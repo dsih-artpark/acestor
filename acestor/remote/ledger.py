@@ -17,6 +17,7 @@ from typing import Any, Literal
 DEFAULT_LEDGER_PATH = Path.home() / ".acestor" / "remote_runs.jsonl"
 
 ExitStatus = Literal[
+    "running",  # written at run start; superseded by a terminal row at end
     "ok",  # pipeline exit 0, artifacts synced
     "pipeline_failed",  # pipeline exit non-zero
     "spot_interrupted",  # AWS reclaimed the instance mid-run
