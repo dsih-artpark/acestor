@@ -259,9 +259,14 @@ def _build_artifact_tree(files: list[dict]) -> dict:
         node = tree
         for p in parts[:-1]:
             node = node["dirs"].setdefault(p, {"dirs": {}, "files": []})
-        node["files"].append(
-            {"name": parts[-1], "path": f["path"], "size_pretty": f["size_pretty"]}
-        )
+        entry = {
+            "name": parts[-1],
+            "path": f["path"],
+            "size_pretty": f["size_pretty"],
+        }
+        if f.get("s3_uri"):
+            entry["s3_uri"] = f["s3_uri"]
+        node["files"].append(entry)
     return tree
 
 
@@ -402,10 +407,13 @@ def run_detail(request: Request, run_id: str, cfg: Settings = Depends(get_cfg)):
             except Exception as exc:
                 config_text = f"# error reading config: {exc}"
 
-    # Artifacts
+    # Artifacts — either from local disk (filesystem storage) or S3 (listed
+    # via boto3 using the storage config the run was launched with).
     artifact_files: list[dict[str, Any]] = []
+    artifact_source: str = "none"
     run_dir = _find_run_artifacts_dir(run_id, artifacts_root)
     if run_dir is not None:
+        artifact_source = "filesystem"
         for p in sorted(run_dir.rglob("*")):
             if p.is_file():
                 artifact_files.append(
@@ -414,6 +422,51 @@ def run_detail(request: Request, run_id: str, cfg: Settings = Depends(get_cfg)):
                         "size_pretty": _humanise_bytes(p.stat().st_size),
                     }
                 )
+    elif config_text:
+        # No local dir — if the run's config points at S3 (or similar
+        # non-filesystem storage), list what's under its {run_id}/ prefix.
+        try:
+            import yaml as _yaml
+
+            raw_cfg = _yaml.safe_load(config_text) or {}
+        except Exception:
+            raw_cfg = {}
+        artifacts_scfg = ((raw_cfg.get("storages") or {}).get("artifacts")) or {}
+        kind = (artifacts_scfg.get("kind") or "filesystem").lower()
+        if kind == "s3":
+            s3_cfg = artifacts_scfg.get("s3") or {}
+            try:
+                import boto3
+
+                client = boto3.client("s3", region_name=s3_cfg.get("region") or None)
+                bucket = s3_cfg["bucket"]
+                base_prefix = (s3_cfg.get("base_prefix") or "").lstrip("/")
+                run_prefix = (
+                    f"{base_prefix.rstrip('/')}/{run_id}/"
+                    if base_prefix
+                    else f"{run_id}/"
+                )
+                paginator = client.get_paginator("list_objects_v2")
+                for page in paginator.paginate(Bucket=bucket, Prefix=run_prefix):
+                    for obj in page.get("Contents", []) or []:
+                        rel = (
+                            obj["Key"][len(run_prefix) :]
+                            if obj["Key"].startswith(run_prefix)
+                            else obj["Key"]
+                        )
+                        artifact_files.append(
+                            {
+                                "path": rel,
+                                "size_pretty": _humanise_bytes(obj["Size"]),
+                                "s3_uri": f"s3://{bucket}/{obj['Key']}",
+                            }
+                        )
+                if artifact_files:
+                    artifact_source = f"s3://{bucket}/{run_prefix}"
+            except Exception as exc:
+                # Silent-ish — surface via the template's artifact_source
+                # so the operator sees why the list is empty.
+                artifact_source = f"s3-error: {type(exc).__name__}: {exc}"
 
     if row is None and not artifact_files:
         raise HTTPException(404, f"no ledger row or artifacts for run_id: {run_id}")
@@ -464,6 +517,7 @@ def run_detail(request: Request, run_id: str, cfg: Settings = Depends(get_cfg)):
             "config_text": config_text,
             "config_path": config_path_str,
             "artifact_files": artifact_files,
+            "artifact_source": artifact_source,
             "artifact_tree": _build_artifact_tree(artifact_files),
             "attempts": attempts,
             "cfg": cfg,
@@ -761,6 +815,38 @@ def log_raw(path: str, tail_kb: int = 128, cfg: Settings = Depends(get_cfg)):
     if start > 0 and "\n" in text:
         text = text.split("\n", 1)[1]
     return text
+
+
+@app.get("/artifact-s3")
+def artifact_s3(uri: str, download: int = 0):
+    """Redirect to a short-lived presigned URL for an S3 artifact.
+
+    Lets the Recent-runs UI link to S3-stored files without exposing
+    long-lived credentials. URL expires in 10 minutes.
+    """
+    if not uri.startswith("s3://"):
+        raise HTTPException(400, "uri must be s3://bucket/key")
+    try:
+        bucket, _, key = uri[len("s3://") :].partition("/")
+        if not bucket or not key:
+            raise ValueError("missing bucket or key")
+    except Exception:
+        raise HTTPException(400, f"malformed S3 URI: {uri}")
+    try:
+        import boto3
+
+        client = boto3.client("s3", region_name=os.environ.get("AWS_REGION") or None)
+        params = {"Bucket": bucket, "Key": key}
+        if download:
+            params["ResponseContentDisposition"] = (
+                f'attachment; filename="{key.rsplit("/", 1)[-1]}"'
+            )
+        presigned = client.generate_presigned_url(
+            "get_object", Params=params, ExpiresIn=600
+        )
+    except Exception as exc:
+        raise HTTPException(500, f"presigned-url error: {exc}")
+    return RedirectResponse(presigned, status_code=302)
 
 
 @app.get("/artifacts/{path:path}")
