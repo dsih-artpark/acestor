@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping
 
 from acestor.core.config import PipelineConfig
-from acestor.io import Storage, FileStorage, S3Storage
+from acestor.io import Storage, FileStorage, build_storage
 from acestor.infra import create_logger
 
 
@@ -137,35 +137,9 @@ class PipelineContext:
         raw = dict(config.raw)
         storages_cfg = raw.get("storages", {}) or {}
 
-        storages: Dict[str, Storage] = {}
-        for name, scfg in storages_cfg.items():
-            kind = (scfg.get("kind") or "filesystem").lower()
-            if kind == "filesystem":
-                fs_cfg = scfg.get("filesystem") or {}
-                base_path = fs_cfg.get("base_path")
-                if not base_path:
-                    raise ValueError(
-                        f"Storage {name!r} of kind 'filesystem' requires 'filesystem.base_path'."
-                    )
-                storages[name] = FileStorage(base_path=Path(base_path))
-            elif kind == "s3":
-                s3_cfg = scfg.get("s3") or {}
-                bucket = s3_cfg.get("bucket")
-                if not bucket:
-                    raise ValueError(
-                        f"Storage {name!r} of kind 's3' requires 's3.bucket'."
-                    )
-                base_prefix = s3_cfg.get("base_prefix", "")
-                profile = s3_cfg.get("aws_profile")
-                region = s3_cfg.get("region")
-                storages[name] = S3Storage(
-                    bucket=bucket,
-                    base_prefix=base_prefix,
-                    profile=profile,
-                    region=region,
-                )
-            else:
-                raise ValueError(f"Unknown storage kind {kind!r} for storage {name!r}.")
+        storages: Dict[str, Storage] = {
+            name: build_storage(scfg, name=name) for name, scfg in storages_cfg.items()
+        }
 
         # Honour --clean BEFORE the run log handler is opened. Otherwise the
         # delete_prefix below would rmtree the just-created run.log, leaving
