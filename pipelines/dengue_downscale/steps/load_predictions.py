@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from typing import ClassVar
 
 import pandas as pd
 
 from acestor import BaseStep, FileStorage, NoInputs, PipelineContext
+from acestor.io import Storage, build_storage
 from pipelines.dengue_downscale.configs import DownscaleRunConfig
 from pipelines.dengue_downscale.results import LoadPredictionsResult
 
@@ -90,19 +92,36 @@ class LoadPredictionsStep(BaseStep[NoInputs, LoadPredictionsResult]):
     def run(self, context: PipelineContext, inputs: NoInputs) -> LoadPredictionsResult:
         cfg = DownscaleRunConfig.from_raw(context.config.get("run") or {})
 
-        storage = context.artifacts
-        if not isinstance(storage, FileStorage):
-            raise TypeError(
-                "LoadPredictionsStep requires a filesystem artifacts storage."
+        # Prefer run.source_storage (works for both filesystem and S3) over
+        # inheriting the current run's artifacts storage.
+        if cfg.source_storage is not None:
+            source_storage: Storage = build_storage(
+                cfg.source_storage, name="run.source_storage"
             )
+        else:
+            storage = context.artifacts
+            if not isinstance(storage, FileStorage):
+                raise TypeError(
+                    "LoadPredictionsStep: when storages.artifacts is "
+                    "non-filesystem (e.g. S3), run.source_storage must be set "
+                    "so the step knows where to read the upstream "
+                    "predictions.csv."
+                )
+            source_storage = storage
 
         source_run_id = cfg.source_run_id
         if cfg.is_latest:
+            if not isinstance(source_storage, FileStorage):
+                raise ValueError(
+                    "run.source_run_id='latest' is only supported for "
+                    "filesystem source storage; set it explicitly when "
+                    "source_storage.kind is not 'filesystem'."
+                )
             from pipelines.dengue_downscale.configs import DownscaleConfig
 
             ds_cfg = DownscaleConfig.from_raw(context.config.get("downscale") or {})
             source_run_id = _resolve_latest_run(
-                storage.base_path,
+                source_storage.base_path,
                 parent_level=ds_cfg.parent_level,
                 geojson_base=ds_cfg.geojson_base_path,
             )
@@ -113,37 +132,56 @@ class LoadPredictionsStep(BaseStep[NoInputs, LoadPredictionsResult]):
                 source_run_id,
             )
 
-        results_dir = storage.base_path / source_run_id / "outputs"
-        if not results_dir.exists():
-            raise FileNotFoundError(
-                f"Source run artifacts not found at {results_dir}. "
-                f"Run the dengue pipeline with run_id={source_run_id!r} first."
-            )
+        key = f"{source_run_id}/outputs/predictions.csv"
 
-        pred_path = results_dir / "predictions.csv"
-        if not pred_path.exists():
-            raise FileNotFoundError(
-                f"No predictions.csv found in {results_dir}. "
-                f"Run the dengue pipeline with run_id={source_run_id!r} first."
+        # Fast path for filesystem — return the real path. For non-filesystem
+        # (S3 etc.) download to a tempfile so downstream pd.read_csv works
+        # unchanged.
+        if isinstance(source_storage, FileStorage):
+            pred_path = Path(source_storage.base_path) / key
+            if not pred_path.exists():
+                raise FileNotFoundError(
+                    f"Source predictions.csv not found: {pred_path}. "
+                    f"Run the dengue pipeline with run_id={source_run_id!r} first."
+                )
+            predictions_csv_path = str(pred_path)
+        else:
+            try:
+                data = source_storage.read(key)
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(
+                    f"Source predictions.csv not found at source_storage key "
+                    f"{key!r}: {exc}. Check run.source_run_id and "
+                    f"run.source_storage in your downscale config."
+                ) from exc
+            tmp = tempfile.NamedTemporaryFile(
+                prefix=f"acestor-src-{source_run_id}-",
+                suffix=".predictions.csv",
+                delete=False,
             )
+            tmp.write(data)
+            tmp.close()
+            predictions_csv_path = tmp.name
 
         try:
-            df = pd.read_csv(pred_path, usecols=["dateOfComputingPrediction"])
+            df = pd.read_csv(
+                predictions_csv_path, usecols=["dateOfComputingPrediction"]
+            )
         except ValueError as exc:
             raise ValueError(
-                f"Could not read 'dateOfComputingPrediction' from {pred_path} "
-                f"(source_run_id={cfg.source_run_id!r}). Is this a valid dengue predictions CSV?"
+                f"Could not read 'dateOfComputingPrediction' from "
+                f"{predictions_csv_path} (source_run_id={cfg.source_run_id!r}). "
+                f"Is this a valid dengue predictions CSV?"
             ) from exc
         run_date = str(df["dateOfComputingPrediction"].iloc[0])
 
         context.log.info(
-            "load_predictions: found %s (run_date=%s, source_run_id=%s)",
-            pred_path.name,
+            "load_predictions: found predictions.csv (run_date=%s, source_run_id=%s)",
             run_date,
             source_run_id,
         )
         return LoadPredictionsResult(
-            predictions_csv_path=str(pred_path),
+            predictions_csv_path=predictions_csv_path,
             source_run_id=source_run_id,
             run_date=run_date,
         )

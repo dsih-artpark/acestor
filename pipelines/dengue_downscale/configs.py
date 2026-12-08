@@ -9,6 +9,10 @@ from typing import Any, Mapping
 @dataclass(frozen=True)
 class DownscaleRunConfig:
     source_run_id: str  # a run ID string, or the sentinel "latest"
+    # Non-filesystem source storage (e.g. S3). When set, ``load_predictions``
+    # reads the upstream predictions.csv via the storage abstraction. Shape
+    # mirrors ``storages.artifacts`` — see RollupRunConfig for an example.
+    source_storage: Mapping[str, Any] | None = None
 
     @property
     def is_latest(self) -> bool:
@@ -19,7 +23,13 @@ class DownscaleRunConfig:
         source_run_id = str(raw.get("source_run_id", "")).strip()
         if not source_run_id:
             raise ValueError("run.source_run_id is required in downscale config")
-        return cls(source_run_id=source_run_id)
+        source_storage_raw = raw.get("source_storage")
+        source_storage = (
+            dict(source_storage_raw)
+            if isinstance(source_storage_raw, Mapping)
+            else None
+        )
+        return cls(source_run_id=source_run_id, source_storage=source_storage)
 
 
 @dataclass(frozen=True)

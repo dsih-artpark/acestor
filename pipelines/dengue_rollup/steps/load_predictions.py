@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from typing import ClassVar
 
 import pandas as pd
 
 from acestor import BaseStep, FileStorage, NoInputs, PipelineContext
+from acestor.io import Storage, build_storage
 from pipelines.dengue_rollup.configs import RollupConfig, RollupRunConfig
 from pipelines.dengue_rollup.results import LoadRollupPredictionsResult
 
@@ -58,39 +60,78 @@ class LoadPredictionsStep(BaseStep[NoInputs, LoadRollupPredictionsResult]):
         run_cfg = RollupRunConfig.from_raw(context.config.get("run") or {})
         rollup_cfg = RollupConfig.from_raw(context.config.get("rollup") or {})
 
-        storage = context.artifacts
-        if not isinstance(storage, FileStorage):
-            raise TypeError(
-                "LoadPredictionsStep requires a filesystem artifacts storage."
+        # Prefer run.source_storage (works for both filesystem and S3) over
+        # the legacy sibling-of-this-storage filesystem convention.
+        if run_cfg.source_storage is not None:
+            source_storage: Storage = build_storage(
+                run_cfg.source_storage, name="run.source_storage"
             )
-
-        # Where the source run lives — defaults to the sibling of the current
-        # run's dir (shared base_path). Override via run.source_artifacts_dir
-        # when parent and child pipelines write to different per-level bases.
-        source_base = (
-            Path(run_cfg.source_artifacts_dir)
-            if run_cfg.source_artifacts_dir
-            else Path(storage.base_path).parent
-        )
+        else:
+            storage = context.artifacts
+            if not isinstance(storage, FileStorage):
+                raise TypeError(
+                    "LoadPredictionsStep: when storages.artifacts is "
+                    "non-filesystem (e.g. S3), run.source_storage must be set "
+                    "so the step knows where to read the upstream "
+                    "predictions.csv."
+                )
+            source_base = (
+                Path(run_cfg.source_artifacts_dir)
+                if run_cfg.source_artifacts_dir
+                else Path(storage.base_path).parent
+            )
+            source_storage = FileStorage(base_path=source_base)
 
         source_run_id = run_cfg.source_run_id
         if run_cfg.is_latest:
-            source_run_id = _resolve_latest_run(source_base, rollup_cfg.source_level)
+            if not isinstance(source_storage, FileStorage):
+                raise ValueError(
+                    "run.source_run_id='latest' is only supported for "
+                    "filesystem source storage; set it explicitly when "
+                    "source_storage.kind is not 'filesystem'."
+                )
+            source_run_id = _resolve_latest_run(
+                source_storage.base_path, rollup_cfg.source_level
+            )
             context.log.info(
                 "load_predictions: source_run_id='latest' resolved to %r in %s",
                 source_run_id,
-                source_base,
+                source_storage.base_path,
             )
 
-        source_csv = source_base / source_run_id / "outputs" / "predictions.csv"
-        if not source_csv.exists():
-            raise FileNotFoundError(
-                f"Source predictions.csv not found: {source_csv}. "
-                f"Check run.source_run_id in your rollup config."
-            )
+        key = f"{source_run_id}/outputs/predictions.csv"
 
-        # Read a single row just to surface the run_date for the result.
-        head = pd.read_csv(source_csv, nrows=1)
+        # For FileStorage we use the real path directly (zero-copy fast path
+        # for the filesystem-only workflows). For non-filesystem (S3 etc.)
+        # we download the CSV to a tempfile so downstream pd.read_csv
+        # consumers work unchanged.
+        if isinstance(source_storage, FileStorage):
+            source_csv = source_storage.base_path / key
+            if not source_csv.exists():
+                raise FileNotFoundError(
+                    f"Source predictions.csv not found: {source_csv}. "
+                    f"Check run.source_run_id in your rollup config."
+                )
+            predictions_csv_path = str(source_csv)
+        else:
+            try:
+                data = source_storage.read(key)
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(
+                    f"Source predictions.csv not found at source_storage key "
+                    f"{key!r}: {exc}. Check run.source_run_id and "
+                    f"run.source_storage in your rollup config."
+                ) from exc
+            tmp = tempfile.NamedTemporaryFile(
+                prefix=f"acestor-src-{source_run_id}-",
+                suffix=".predictions.csv",
+                delete=False,
+            )
+            tmp.write(data)
+            tmp.close()
+            predictions_csv_path = tmp.name
+
+        head = pd.read_csv(predictions_csv_path, nrows=1)
         run_date = str(head["dateOfComputingPrediction"].iloc[0])
         context.log.info(
             "load_predictions: found predictions.csv (run_date=%s, source_run_id=%s)",
@@ -99,7 +140,7 @@ class LoadPredictionsStep(BaseStep[NoInputs, LoadRollupPredictionsResult]):
         )
 
         return LoadRollupPredictionsResult(
-            predictions_csv_path=str(source_csv),
+            predictions_csv_path=predictions_csv_path,
             source_run_id=source_run_id,
             run_date=run_date,
         )

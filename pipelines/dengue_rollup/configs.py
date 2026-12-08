@@ -14,6 +14,21 @@ class RollupRunConfig:
     # explicitly when the source and target pipelines write to different
     # per-level bases (e.g. GBA's ``artifacts/gba_zone`` vs ``artifacts/gba_corp``).
     source_artifacts_dir: str | None = None
+    # Non-filesystem source storage (e.g. S3). When set, ``load_predictions``
+    # builds a Storage from this block (same shape as ``storages.artifacts``)
+    # and reads the upstream predictions.csv via the storage abstraction
+    # instead of filesystem-only paths. Config shape:
+    #
+    #     source_storage:
+    #       kind: s3                 # or filesystem
+    #       s3:
+    #         bucket: "..."
+    #         base_prefix: "..."     # prefix of the upstream pipeline
+    #         region: "..."
+    #
+    # Mutually exclusive with ``source_artifacts_dir`` in practice — when
+    # ``source_storage`` is set it wins.
+    source_storage: Mapping[str, Any] | None = None
 
     @property
     def is_latest(self) -> bool:
@@ -28,9 +43,16 @@ class RollupRunConfig:
         source_artifacts_dir = (
             str(source_artifacts_dir_raw).strip() if source_artifacts_dir_raw else None
         )
+        source_storage_raw = raw.get("source_storage")
+        source_storage = (
+            dict(source_storage_raw)
+            if isinstance(source_storage_raw, Mapping)
+            else None
+        )
         return cls(
             source_run_id=source_run_id,
             source_artifacts_dir=source_artifacts_dir,
+            source_storage=source_storage,
         )
 
 

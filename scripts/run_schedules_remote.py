@@ -338,39 +338,48 @@ def _build_remote_cmd(state: str, task: Task, run_id: str, run_stamp: str) -> li
     if task.source_of:
         source_run_id = f"{state}-{task.source_of}_{run_stamp}"
         cmd.extend(["--set", f"run.source_run_id={source_run_id}"])
-        source_artifacts_root = _resolve_source_artifacts_root(state, task.source_of)
-        cmd.extend(["--extra-input-path", f"{source_artifacts_root}/{source_run_id}"])
+        source_storage_cfg = _resolve_source_storage(state, task.source_of)
+        kind = (source_storage_cfg or {}).get("kind", "filesystem").lower()
+        if kind == "filesystem":
+            # Legacy fast path: parent is filesystem — rsync its artifacts to
+            # the spot and the step reads from local disk.
+            source_root = (source_storage_cfg or {}).get("filesystem", {}).get(
+                "base_path"
+            ) or f"artifacts/{state}"
+            cmd.extend(["--extra-input-path", f"{source_root}/{source_run_id}"])
+        else:
+            # Non-filesystem parent (e.g. S3): nothing to rsync. Hand the
+            # child its own source_storage block so it can read the upstream
+            # predictions.csv via the storage abstraction.
+            cmd.extend(
+                [
+                    "--set",
+                    f"run.source_storage={yaml.safe_dump(source_storage_cfg).strip()}",
+                ]
+            )
     return cmd
 
 
-def _resolve_source_artifacts_root(state: str, source_task_name: str) -> str:
-    """Return the artifacts root path where the source task writes its outputs.
+def _resolve_source_storage(state: str, source_task_name: str) -> dict | None:
+    """Return the source task's ``storages.artifacts`` config block.
 
-    Reads ``storages.artifacts.filesystem.base_path`` from the source task's
-    config. Falls back to the legacy ``artifacts/<state>`` convention if the
-    key isn't set or the config can't be parsed — matches historical
-    behaviour for OD/KA which happen to follow that layout.
+    Parsed from the source task's own YAML config. Returns ``None`` if the
+    config can't be read; callers fall back to the legacy
+    ``artifacts/<state>`` filesystem convention.
     """
-    fallback = f"artifacts/{state}"
     source_task = next(
         (t for t in STATES[state]["dag"] if t.name == source_task_name), None
     )
     if source_task is None:
-        return fallback
+        return None
     cfg_path = Path(source_task.config)
     if not cfg_path.exists():
-        return fallback
+        return None
     try:
         cfg = yaml.safe_load(cfg_path.read_text()) or {}
     except yaml.YAMLError:
-        return fallback
-    base = (
-        (cfg.get("storages") or {})
-        .get("artifacts", {})
-        .get("filesystem", {})
-        .get("base_path")
-    )
-    return base or fallback
+        return None
+    return (cfg.get("storages") or {}).get("artifacts") or None
 
 
 def _record_attempt(
