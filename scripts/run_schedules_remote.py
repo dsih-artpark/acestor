@@ -60,9 +60,18 @@ LOGS_DIR = ROOT / "logs"
 load_dotenv(Path.home() / ".env")
 
 # ── Static remote runner config ────────────────────────────────────────────────
-AWS_KEY_NAME = os.environ.get("ACESTOR_AWS_KEY_NAME", "acestor-smoke-202607311430")
+AWS_KEY_NAME = os.environ.get("ACESTOR_AWS_KEY_NAME")
+if not AWS_KEY_NAME:
+    raise SystemExit(
+        "ACESTOR_AWS_KEY_NAME is required — set it to the AWS EC2 keypair "
+        "name that will be attached to spot workers (e.g. acestor-caller or "
+        "acestor-caller-staging). See scripts/deploy_caller.sh for the env "
+        "vars the scheduler/webui systemd units should export."
+    )
+# Default the key path to ~/.ssh/<KEY_NAME>.pem so operators only set KEY_NAME
+# in one place. An explicit ACESTOR_AWS_KEY_PATH still wins.
 AWS_KEY_PATH = os.path.expanduser(
-    os.environ.get("ACESTOR_AWS_KEY_PATH", "~/.ssh/acestor-smoke.pem")
+    os.environ.get("ACESTOR_AWS_KEY_PATH") or f"~/.ssh/{AWS_KEY_NAME}.pem"
 )
 # Optional custom AMI (tier-2: ubuntu + python + uv + build-deps pre-installed
 # → skips ~30-60s of apt-install per spawn). If unset, acestor.remote falls
